@@ -24,9 +24,9 @@ def load_expenditure():
     return data.dropna(how="all").reset_index(drop=True)
 
 
-def render_chart():
+def render_chart(container):
     figure = plt.gcf()
-    st.pyplot(figure)
+    container.pyplot(figure)
     plt.close(figure)
 
 
@@ -36,7 +36,14 @@ except Exception as error:
     st.error(f"Could not load the tourism workbook: {error}")
     st.stop()
 
-st.header("Expenditure comparisons")
+history_tab, classification_tab, regression_tab = st.tabs(
+    ["Historical expenditure", "Classification models", "Regression models"]
+)
+comparisons, distributions = history_tab.columns(2)
+comparisons.subheader("Expenditure comparisons")
+comparison_tabs = comparisons.tabs(["2000 vs 2024", "2010 vs 2024", "2019 vs 2022"])
+distributions.subheader("Expenditure distributions")
+distribution_tabs = distributions.tabs(["2019", "2022", "2024"])
 
 # Map columns to match exact values from the dataset
 year_x = '2000'
@@ -67,13 +74,13 @@ scatter = sns.scatterplot(
     linewidth=1.5
 )
 
-plt.title(f'Comparison of Inbound Tourism Expenditure (in Millions PhP): {year_x} vs {year_y}', fontsize=14, pad=15, fontweight='bold')
+plt.title(f'Expenditure by product: {year_x} vs {year_y}', fontsize=14, pad=15, fontweight='bold')
 plt.xlabel(f'Expenditure in {year_x} (Millions PhP)', fontsize=12)
 plt.ylabel(f'Expenditure in {year_y} (Millions PhP)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left', title='Tourism Products', borderaxespad=0.)
 plt.tight_layout()
-render_chart()
+render_chart(comparison_tabs[0])
 
 # Map columns to match different years for comparison
 year_a = '2010'
@@ -104,13 +111,13 @@ sns.scatterplot(
     linewidth=1.5
 )
 
-plt.title(f'Comparison of Inbound Tourism Expenditure (in Millions PhP): {year_a} vs {year_b}', fontsize=14, pad=15, fontweight='bold')
+plt.title(f'Expenditure by product: {year_a} vs {year_b}', fontsize=14, pad=15, fontweight='bold')
 plt.xlabel(f'Expenditure in {year_a} (Millions PhP)', fontsize=12)
 plt.ylabel(f'Expenditure in {year_b} (Millions PhP)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left', title='Tourism Products', borderaxespad=0.)
 plt.tight_layout()
-render_chart()
+render_chart(comparison_tabs[1])
 
 # Map columns to compare pre-pandemic (2019) with recovery (2022)
 year_pre = '2019'
@@ -141,15 +148,13 @@ sns.scatterplot(
     linewidth=1.5
 )
 
-plt.title(f'Comparison of Inbound Tourism Expenditure (in Millions PhP): {year_pre} vs {year_rec}', fontsize=14, pad=15, fontweight='bold')
+plt.title(f'Expenditure by product: {year_pre} vs {year_rec}', fontsize=14, pad=15, fontweight='bold')
 plt.xlabel(f'Expenditure in {year_pre} (Millions PhP)', fontsize=12)
 plt.ylabel(f'Expenditure in {year_rec} (Millions PhP)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left', title='Tourism Products', borderaxespad=0.)
 plt.tight_layout()
-render_chart()
-
-st.header("Expenditure distributions")
+render_chart(comparison_tabs[2])
 
 # Prepare and clean data for 2019
 year_hist = '2019'
@@ -164,7 +169,7 @@ hist_data = hist_data.dropna(subset=['Tourism Characteristic Product', year_hist
 hist_data = hist_data[~hist_data['Tourism Characteristic Product'].str.lower().str.contains('total')]
 
 # Create the histogram
-plt.figure(figsize=(10, 6))
+plt.figure(figsize=(12, 8))
 sns.histplot(
     data=hist_data,
     x=year_hist,
@@ -174,12 +179,12 @@ sns.histplot(
     edgecolor='black'
 )
 
-plt.title(f'Distribution of Inbound Tourism Expenditure in {year_hist}', fontsize=14, fontweight='bold', pad=15)
+plt.title(f'Expenditure distribution in {year_hist}', fontsize=14, fontweight='bold', pad=15)
 plt.xlabel(f'Expenditure (Millions PhP)', fontsize=12)
 plt.ylabel('Frequency (Count of Products)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.tight_layout()
-render_chart()
+render_chart(distribution_tabs[0])
 
 # Prepare and clean data for 2022
 year_hist_2 = '2022'
@@ -194,7 +199,7 @@ hist_data_2 = hist_data_2.dropna(subset=['Tourism Characteristic Product', year_
 hist_data_2 = hist_data_2[~hist_data_2['Tourism Characteristic Product'].str.lower().str.contains('total')]
 
 # Create the second histogram
-plt.figure(figsize=(10, 6))
+plt.figure(figsize=(12, 8))
 sns.histplot(
     data=hist_data_2,
     x=year_hist_2,
@@ -204,12 +209,12 @@ sns.histplot(
     edgecolor='black'
 )
 
-plt.title(f'Distribution of Inbound Tourism Expenditure in {year_hist_2}', fontsize=14, fontweight='bold', pad=15)
+plt.title(f'Expenditure distribution in {year_hist_2}', fontsize=14, fontweight='bold', pad=15)
 plt.xlabel(f'Expenditure (Millions PhP)', fontsize=12)
 plt.ylabel('Frequency (Count of Products)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.tight_layout()
-render_chart()
+render_chart(distribution_tabs[1])
 
 # Prepare and clean data for 2024r
 year_hist_3 = '2024r'
@@ -224,7 +229,7 @@ hist_data_3 = hist_data_3.dropna(subset=['Tourism Characteristic Product', year_
 hist_data_3 = hist_data_3[~hist_data_3['Tourism Characteristic Product'].str.lower().str.contains('total')]
 
 # Create the third histogram
-plt.figure(figsize=(10, 6))
+plt.figure(figsize=(12, 8))
 sns.histplot(
     data=hist_data_3,
     x=year_hist_3,
@@ -234,14 +239,14 @@ sns.histplot(
     edgecolor='black'
 )
 
-plt.title(f'Distribution of Inbound Tourism Expenditure in {year_hist_3}', fontsize=14, fontweight='bold', pad=15)
+plt.title(f'Expenditure distribution in {year_hist_3}', fontsize=14, fontweight='bold', pad=15)
 plt.xlabel(f'Expenditure (Millions PhP)', fontsize=12)
 plt.ylabel('Frequency (Count of Products)', fontsize=12)
 plt.grid(True, linestyle='--', alpha=0.5)
 plt.tight_layout()
-render_chart()
+render_chart(distribution_tabs[2])
 
-st.header("Expenditure by product in 2024")
+history_tab.subheader("Expenditure by product in 2024")
 
 # Prepare and clean data for 2024r
 year_analysis = '2024r'
@@ -294,11 +299,11 @@ axes[1].pie(
 axes[1].set_title(f'Share of Inbound Tourism Expenditure ({year_analysis})', fontsize=14, fontweight='bold')
 
 plt.tight_layout()
-render_chart()
+render_chart(history_tab)
 
-st.header("Regression models")
-
-st.caption("Scores use a random 80/20 split of historical records.")
+prediction_chart, regression_fit = regression_tab.columns([3, 2])
+regression_fit.subheader("Regression scores")
+regression_fit.caption("Scores use a random 80/20 split of historical records.")
 
 import numpy as np
 import pandas as pd
@@ -373,7 +378,7 @@ for name, model in models.items():
 
 # Convert results to DataFrame for display
 results_df = pd.DataFrame(results).T
-st.dataframe(results_df)
+regression_fit.dataframe(results_df)
 
 # 1. Visualize Metrics Comparison
 fig, axes = plt.subplots(1, 2, figsize=(16, 6))
@@ -391,24 +396,22 @@ axes[1].set_xlabel('Model')
 axes[1].grid(True, linestyle='--', alpha=0.5)
 
 plt.tight_layout()
-render_chart()
+render_chart(regression_tab)
 
 # 2. Actual vs Predicted Plot for the Best Model
 best_model_name = results_df['R2 Score'].idxmax()
 best_preds = predictions[best_model_name]
 
-plt.figure(figsize=(8, 8))
+plt.figure(figsize=(10, 6))
 plt.scatter(y_test, best_preds, alpha=0.7, color='purple', edgecolors='w', s=80)
 plt.plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], 'r--', lw=2)
 plt.xlabel('Actual Expenditure (Millions PhP)', fontsize=12)
 plt.ylabel('Predicted Expenditure (Millions PhP)', fontsize=12)
 plt.title(f'Actual vs Predicted Expenditure: {best_model_name} (Best Model)', fontsize=14, fontweight='bold')
 plt.grid(True, linestyle='--', alpha=0.5)
-render_chart()
+render_chart(prediction_chart)
 
-st.header("Expenditure classification")
-
-st.caption("High expenditure is defined as above the median of all historical records. Scores use a random 80/20 split.")
+classification_tab.caption("High expenditure is defined as above the median of all historical records. Scores use a random 80/20 split.")
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay, roc_curve, auc
@@ -434,7 +437,12 @@ y_prob_c = clf.predict_proba(X_test_c)[:, 1]
 report = classification_report(
     y_test_c, y_pred_c, target_names=["Low/Moderate", "High"], output_dict=True
 )
-st.dataframe(pd.DataFrame(report).T)
+classification_tab.subheader("Random forest classification")
+classification_tab.caption(
+    f"Historical median: ₱{median_val:,.2f} million | "
+    f"Low/moderate: {(y_class == 0).sum()} records | High: {y_class.sum()} records"
+)
+classification_tab.dataframe(pd.DataFrame(report).T)
 
 fig, axes = plt.subplots(1, 2, figsize=(16, 7))
 
@@ -460,4 +468,4 @@ axes[1].legend(loc="lower right", fontsize=11)
 axes[1].grid(True, linestyle='--', alpha=0.5)
 
 plt.tight_layout()
-render_chart()
+render_chart(classification_tab)
