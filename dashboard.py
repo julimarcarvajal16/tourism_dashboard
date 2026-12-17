@@ -14,14 +14,42 @@ st.title("Philippine Inbound Tourism Expenditure")
 st.caption("Tourism Satellite Accounts, Table 1. Expenditure is shown in millions of Philippine pesos.")
 
 
+PRODUCT = "Tourism Characteristic Product"
+YEARS = [str(year) for year in range(2000, 2026)]
+
+
+def clean_expenditure(raw):
+    # Stop at the first total so that rates and shares never enter the levels table.
+    labels = raw.iloc[:, 0].astype("string").str.strip()
+    headers = raw.index[labels.eq(PRODUCT)]
+    totals = raw.index[labels.eq("TOTAL INBOUND TOURISM EXPENDITURE")]
+    if headers.empty or totals.empty or headers[0] >= totals[0]:
+        raise ValueError("Cannot identify the product rows in Table 1.1.")
+    header, end = headers[0], totals[0]
+    if header != 2:
+        raise ValueError("Unexpected Table 1.1 header position. Check the workbook layout.")
+    data = raw.loc[header + 1:end - 1].copy()
+    columns = raw.loc[header].astype(str).str.strip().str.replace(r"(?:\.0|[rR])$", "", regex=True)
+    data.columns = [PRODUCT, *columns.iloc[1:]]
+    if not data.columns.is_unique or not set(YEARS).issubset(data.columns):
+        raise ValueError("Expected one annual column per year from 2000 through 2025.")
+    data[PRODUCT] = labels.loc[data.index]
+    data = data.dropna(subset=[PRODUCT]).reset_index(drop=True)
+    codes = data[PRODUCT].str.extract(r"^(\d+)-", expand=False)
+    if sorted(codes.fillna("").tolist()) != list("1234567"):
+        raise ValueError("Table 1.1 must contain exactly one row for each of the seven products.")
+    amounts = data[YEARS].apply(pd.to_numeric, errors="coerce").astype(float)
+    invalid = ~np.isfinite(amounts) | (amounts < 0)
+    if invalid.any().any():
+        years = ", ".join(amounts.columns[invalid.any()])
+        raise ValueError(f"Missing or invalid Table 1.1 expenditure for {years}.")
+    return pd.concat([data[[PRODUCT]], amounts], axis=1)
+
+
 @st.cache_data(ttl=3600)
 def load_expenditure():
     raw = pd.read_excel(WORKBOOK_URL, sheet_name="Tables 1", engine="openpyxl")
-    columns = [str(value).strip() for value in raw.iloc[2]]
-    columns[0] = "Tourism Characteristic Product"
-    data = raw.iloc[3:].copy()
-    data.columns = columns
-    return data.dropna(how="all").reset_index(drop=True)
+    return clean_expenditure(raw)
 
 
 def render_chart(container):
@@ -36,8 +64,8 @@ except Exception as error:
     st.error(f"Could not load the tourism workbook: {error}")
     st.stop()
 
-history_tab, classification_tab, regression_tab = st.tabs(
-    ["Historical expenditure", "Classification models", "Regression models"]
+history_tab, classification_tab, regression_tab, forecast_tab = st.tabs(
+    ["Historical expenditure", "Classification models", "Regression models", "Forecasting"]
 )
 comparisons, distributions = history_tab.columns(2)
 comparisons.subheader("Expenditure comparisons")
@@ -47,7 +75,7 @@ distribution_tabs = distributions.tabs(["2019", "2022", "2024"])
 
 # Map columns to match exact values from the dataset
 year_x = '2000'
-year_y = '2024r'
+year_y = '2024'
 
 # Ensure we have a clean copy of the subset for plotting
 plot_data = df[['Tourism Characteristic Product', year_x, year_y]].copy()
@@ -84,7 +112,7 @@ render_chart(comparison_tabs[0])
 
 # Map columns to match different years for comparison
 year_a = '2010'
-year_b = '2024r'
+year_b = '2024'
 
 # Prepare clean copy of the subset for plotting
 plot_data2 = df[['Tourism Characteristic Product', year_a, year_b]].copy()
@@ -216,8 +244,8 @@ plt.grid(True, linestyle='--', alpha=0.5)
 plt.tight_layout()
 render_chart(distribution_tabs[1])
 
-# Prepare and clean data for 2024r
-year_hist_3 = '2024r'
+# Prepare and clean data for 2024
+year_hist_3 = '2024'
 hist_data_3 = df[['Tourism Characteristic Product', year_hist_3]].copy()
 
 # Convert to numeric and clean up strings
@@ -248,8 +276,8 @@ render_chart(distribution_tabs[2])
 
 history_tab.subheader("Expenditure by product in 2024")
 
-# Prepare and clean data for 2024r
-year_analysis = '2024r'
+# Prepare and clean data for 2024
+year_analysis = '2024'
 df_clean = df[['Tourism Characteristic Product', year_analysis]].copy()
 df_clean['Tourism Characteristic Product'] = df_clean['Tourism Characteristic Product'].astype('string').str.strip()
 df_clean[year_analysis] = pd.to_numeric(df_clean[year_analysis], errors='coerce')
@@ -303,51 +331,22 @@ render_chart(history_tab)
 
 prediction_chart, regression_fit = regression_tab.columns([3, 2])
 regression_fit.subheader("Regression scores")
-regression_fit.caption("Scores use a random 80/20 split of historical records.")
+evaluation_note = "Trained on 2000–2020 and tested on 2021–2025 (35 product-year observations)."
+regression_fit.caption(evaluation_note)
 
-import numpy as np
-import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
-import matplotlib.pyplot as plt
-import seaborn as sns
 
-# 1. Melt the DataFrame to create a long-format representation
-years_cols = [col for col in df.columns if col != 'Tourism Characteristic Product']
-long_df = df.melt(
-    id_vars=['Tourism Characteristic Product'],
-    value_vars=years_cols,
-    var_name='Year',
-    value_name='Expenditure'
-)
-
-# 2. Clean 'Year' values (e.g., '2024r' -> 2024, '2023r' -> 2023)
-long_df['Year'] = long_df['Year'].astype(str).str.replace('r', '', case=False)
-long_df['Year'] = pd.to_numeric(long_df['Year'], errors='coerce')
-
-# 3. Clean 'Tourism Characteristic Product' and target 'Expenditure'
-long_df['Tourism Characteristic Product'] = long_df['Tourism Characteristic Product'].astype(str).str.strip()
-long_df['Expenditure'] = pd.to_numeric(long_df['Expenditure'], errors='coerce')
-
-# Filter out total / summary rows and any missing values
-long_df = long_df[~long_df['Tourism Characteristic Product'].str.lower().str.contains('total')]
-long_df = long_df[~long_df['Tourism Characteristic Product'].str.lower().str.contains('nan')]
-long_df = long_df.dropna(subset=['Year', 'Expenditure'])
-
-# Encode the categorical 'Tourism Characteristic Product' column numerically
-label_encoder = LabelEncoder()
-long_df['Product_Encoded'] = label_encoder.fit_transform(long_df['Tourism Characteristic Product'])
-
-# Define Features (X) and Target (y)
-X = long_df[['Product_Encoded', 'Year']]
-y = long_df['Expenditure']
-
-# Split into Training and Testing Sets
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+long_df = df.melt(id_vars=PRODUCT, value_vars=YEARS, var_name="Year", value_name="Expenditure")
+long_df["Year"] = long_df["Year"].astype(int)
+# Products are nominal categories. Use one reference category for the linear model.
+X = pd.get_dummies(long_df[[PRODUCT, "Year"]], columns=[PRODUCT], drop_first=True, dtype=float)
+y = long_df["Expenditure"]
+train = X["Year"] <= 2020
+X_train, X_test = X.loc[train], X.loc[~train]
+y_train, y_test = y.loc[train], y.loc[~train]
 
 # Initialize the models
 models = {
@@ -411,37 +410,33 @@ plt.title(f'Actual vs Predicted Expenditure: {best_model_name} (Best Model)', fo
 plt.grid(True, linestyle='--', alpha=0.5)
 render_chart(prediction_chart)
 
-classification_tab.caption("High expenditure is defined as above the median of all historical records. Scores use a random 80/20 split.")
+classification_tab.caption(evaluation_note + " High expenditure exceeds the training median.")
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, confusion_matrix, ConfusionMatrixDisplay, roc_curve, auc
 
-# 1. Define binary target based on median expenditure
-median_val = y.median()
-y_class = (y > median_val).astype(int)  # 1 for High, 0 for Low/Moderate
-
-# 2. Split dataset for classification
-X_train_c, X_test_c, y_train_c, y_test_c = train_test_split(
-    X, y_class, test_size=0.2, random_state=42, stratify=y_class
-)
+median_val = y_train.median()
+y_train_c = (y_train > median_val).astype(int)
+y_test_c = (y_test > median_val).astype(int)
 
 # 3. Train a Random Forest Classifier
 clf = RandomForestClassifier(random_state=42, n_estimators=100, max_depth=5)
-clf.fit(X_train_c, y_train_c)
+clf.fit(X_train, y_train_c)
 
 # 4. Predict probabilities and classes
-y_pred_c = clf.predict(X_test_c)
-y_prob_c = clf.predict_proba(X_test_c)[:, 1]
+y_pred_c = clf.predict(X_test)
+y_prob_c = clf.predict_proba(X_test)[:, 1]
 
 # Print evaluation metrics
 report = classification_report(
-    y_test_c, y_pred_c, target_names=["Low/Moderate", "High"], output_dict=True
+    y_test_c, y_pred_c, target_names=["Low/Moderate", "High"], output_dict=True, zero_division=0
 )
 classification_tab.subheader("Random forest classification")
 classification_tab.caption(
-    f"Historical median: ₱{median_val:,.2f} million | "
-    f"Low/moderate: {(y_class == 0).sum()} records | High: {y_class.sum()} records"
+    f"Training median: ₱{median_val:,.2f} million | "
+    f"Test records · Low/moderate: {(y_test_c == 0).sum()} records | High: {y_test_c.sum()} records"
 )
+classification_tab.metric("Test accuracy", f"{report.pop('accuracy'):.1%}")
 classification_tab.dataframe(pd.DataFrame(report).T)
 
 fig, axes = plt.subplots(1, 2, figsize=(16, 7))
@@ -469,3 +464,101 @@ axes[1].grid(True, linestyle='--', alpha=0.5)
 
 plt.tight_layout()
 render_chart(classification_tab)
+
+
+def annual_expenditure(data):
+    totals = data[YEARS].sum(min_count=7)
+    totals.index = totals.index.astype(int)
+    return totals
+
+
+def projections(history, targets):
+    recent = history.tail(10)
+    slope, base = np.polyfit(recent.index - recent.index[-1], recent.values, 1)
+    estimates = {
+        "Latest annual total": np.full(len(targets), history.iloc[-1]),
+        "Five-year average": np.full(len(targets), history.tail(5).mean()),
+        "Ten-year trend": np.maximum(0, base + slope * (targets - history.index[-1])),
+    }
+    # Estimate growth and level separately so a single shock cannot anchor the forecast.
+    # The annual series is consecutive. Omit this method if any level is zero.
+    if (history > 0).all():
+        log_levels = np.log(history.to_numpy())
+        growth = np.median(np.diff(log_levels))
+        offsets = history.index.to_numpy() - history.index[-1]
+        level = np.median(log_levels - growth * offsets)
+        estimates["Median growth trend"] = np.exp(level + growth * (targets - history.index[-1]))
+    return estimates
+
+
+def evaluate_forecasts(totals, years):
+    estimates = projections(totals, years)
+    errors = {name: [] for name in estimates}
+    horizons = years - totals.index[-1]
+    for cutoff in totals.index[9:-max(horizons)][-10:]:
+        targets = cutoff + horizons
+        # Refit every method using only observations available at this cutoff.
+        predicted = projections(totals.loc[:cutoff], targets)
+        actual = totals.loc[targets].to_numpy()
+        for name in estimates:
+            errors[name].append(np.abs(predicted[name] - actual))
+    return estimates, {name: np.array(values) for name, values in errors.items()}
+
+
+def show_forecast(panel, totals):
+    panel.subheader("Inbound tourism expenditure · 2027–2030")
+    panel.caption("Current prices in millions of Philippine pesos. Each annual total sums the seven "
+                  "product categories in Table 1.1 because the workbook’s 2025 total differs from their sum.")
+    if totals.empty or totals.isna().any() or totals.index[-1] != 2025 or not np.all(np.diff(totals.index) == 1) or len(totals) < 15:
+        panel.warning("Forecasts require at least 15 consecutive complete annual totals through 2025.")
+        return
+
+    years = np.arange(2027, 2031)
+    estimates, errors = evaluate_forecasts(totals, years)
+    mae = {name: np.mean(values) for name, values in errors.items()}
+    best = min(mae, key=mae.get)
+    if best == "Median growth trend":
+        panel.caption("The trend uses median annual growth and a fitted starting level across all available "
+                      "years. This limits the influence of sudden falls and rebounds without removing any years.")
+    plot, table = panel.columns([3, 2])
+    fig, ax = plt.subplots(figsize=(10, 5), layout="constrained")
+    ax.plot(totals.index, totals.values, color="#16638c", label="Historical")
+    ax.plot([2025, *years], [totals.iloc[-1], *estimates[best]], "o--",
+            color="#bd591c", label="Forecast", markevery=[1, 2, 3, 4])
+    ax.axvspan(2025, 2030, color="#bd591c", alpha=0.06)
+    ax.set_ylabel("Million PHP")
+    ax.yaxis.set_major_formatter("{x:,.0f}")
+    ax.set_ylim(bottom=0)
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(frameon=False)
+    render_chart(plot)
+    table.subheader("Annual forecasts")
+    table.caption(f"Selected method · {best}")
+    baseline = mae["Ten-year trend"]
+    improvement = 1 - mae[best] / baseline if baseline else 0
+    table.metric("Historical mean absolute error", f"₱{mae[best] / 1000:,.2f} billion",
+                 f"{-improvement:.1%} vs ten-year trend", delta_color="inverse")
+    forecast = pd.DataFrame({
+        "Year": years.astype(str),
+        "Million PHP": estimates[best],
+        "Past MAE": np.mean(errors[best], axis=0),
+    })
+    table.dataframe(forecast.style.format({"Million PHP": "{:,.2f}", "Past MAE": "{:,.2f}"}), hide_index=True)
+    table.caption("Past MAE is the average absolute error in million PHP at each forecast horizon. "
+                  "The dashed line starts at the last observation in 2025. No 2026 observation is assumed.")
+    table.download_button("Download forecasts", forecast.round(2).to_csv(index=False),
+                          "tourism_forecasts_2027_2030.csv", "text/csv")
+    panel.subheader("Historical forecast errors")
+    panel.caption("The selected method had the lowest mean absolute error when predicting two to five "
+                  "years ahead from ten annual cutoffs (2011–2020). The same 40 predictions were used to compare and select methods. Future errors may be larger.")
+    scores = pd.DataFrame({
+        "Method": list(mae),
+        "Overall": list(mae.values()),
+        **{f"{lead} years ahead": [values[:, i].mean() for values in errors.values()]
+           for i, lead in enumerate(years - totals.index[-1])},
+    })
+    panel.caption("Mean absolute error in million PHP by forecast horizon. Lower is better.")
+    panel.dataframe(scores.sort_values("Overall").round(2), hide_index=True)
+
+
+show_forecast(forecast_tab, annual_expenditure(df))
